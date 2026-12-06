@@ -29,11 +29,12 @@ def main():
     pred_dir = Path(args.pred_dir)
     scores = []
     for pred in sorted(pred_dir.glob("*.png")):
-        src = src_dir / pred.name
-        mask = mask_dir / pred.name
-        if not src.exists() or not mask.exists():
+        src_matches = list(src_dir.glob(pred.stem + ".*"))
+        mask = mask_dir / (pred.stem + ".png")
+        if not src_matches or not mask.exists():
             continue
-        m = np.asarray(Image.open(mask).convert("L").resize((size, size))) / 255.0
+        src = src_matches[0]
+        m = np.asarray(Image.open(mask).convert("L").resize((size, size), Image.NEAREST)) / 255.0
         scores.append(background_metrics(load_rgb(src, size), load_rgb(pred, size), m))
     if not scores:
         print("no matched files")

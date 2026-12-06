@@ -3,8 +3,4 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-datasets/
-checkpoints/
-results/
-*.pth
 .DS_Store

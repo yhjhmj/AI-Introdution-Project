@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import torch
 from PIL import Image
 from torch.utils.data import Dataset
 from torchvision import transforms
@@ -20,6 +21,7 @@ class UnpairedMaskDataset(Dataset):
         self.b_paths = list_images(Path(root) / f"{split}B")
         self.mask_root = Path(mask_root) if mask_root else None
         self.split = split
+        self.size = size
         self.tf = transforms.Compose(
             [
                 transforms.Resize((size, size)),
@@ -28,16 +30,22 @@ class UnpairedMaskDataset(Dataset):
             ]
         )
         self.mask_tf = transforms.Compose(
-            [transforms.Resize((size, size)), transforms.ToTensor()]
+            [
+                transforms.Resize((size, size), interpolation=transforms.InterpolationMode.NEAREST),
+                transforms.ToTensor(),
+            ]
         )
         self.len = max(len(self.a_paths), len(self.b_paths), 1)
 
+    def _empty_mask(self):
+        return torch.zeros(1, self.size, self.size)
+
     def _load_mask(self, img_path, domain):
         if self.mask_root is None:
-            return None
+            return self._empty_mask()
         mask_path = self.mask_root / f"{self.split}{domain}" / (img_path.stem + ".png")
         if not mask_path.exists():
-            return None
+            return self._empty_mask()
         return self.mask_tf(Image.open(mask_path).convert("L"))
 
     def __len__(self):
@@ -49,14 +57,10 @@ class UnpairedMaskDataset(Dataset):
             a = self.a_paths[idx % len(self.a_paths)]
             sample["A"] = self.tf(Image.open(a).convert("RGB"))
             sample["A_path"] = str(a)
-            m = self._load_mask(a, "A")
-            if m is not None:
-                sample["A_mask"] = m
+            sample["A_mask"] = self._load_mask(a, "A")
         if self.b_paths:
             b = self.b_paths[idx % len(self.b_paths)]
             sample["B"] = self.tf(Image.open(b).convert("RGB"))
             sample["B_path"] = str(b)
-            m = self._load_mask(b, "B")
-            if m is not None:
-                sample["B_mask"] = m
+            sample["B_mask"] = self._load_mask(b, "B")
         return sample

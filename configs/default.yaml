@@ -8,7 +8,15 @@ beta1: 0.5
 lambda_cycle: 10.0
 lambda_identity: 5.0
 lambda_bg: 10.0
+lambda_alpha: 10.0
+lambda_edge: 2.0
+lambda_obj: 1.0
 soft_mask_blur: 5
+score_thresh: 0.5
+label_a: 19
+label_b: 24
+domain_a: horse
+domain_b: zebra
 device: cuda
 data_root: datasets/horse2zebra
 mask_root: datasets/horse2zebra_masks

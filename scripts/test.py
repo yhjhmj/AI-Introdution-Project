@@ -18,27 +18,33 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default=str(ROOT / "configs/default.yaml"))
     parser.add_argument("--ckpt", required=True)
-    parser.add_argument("--stage", type=int, default=2)
+    parser.add_argument("--stage", type=int, default=3, choices=(1, 2, 3))
     args = parser.parse_args()
     cfg = load_yaml(args.config)
     device = cfg["device"] if torch.cuda.is_available() else "cpu"
     ds = UnpairedMaskDataset(cfg["data_root"], cfg.get("mask_root"), "test", cfg["image_size"])
     loader = DataLoader(ds, batch_size=1, shuffle=False)
-    net = CycleGAN().to(device)
+    guided = args.stage >= 3
+    net = CycleGAN(guided=guided).to(device)
     net.load_state_dict(torch.load(args.ckpt, map_location=device)["net"])
     net.eval()
-    out_dir = Path(cfg["result_dir"]) / "test"
+    out_dir = Path(cfg["result_dir"]) / f"test_stage{args.stage}"
     out_dir.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
         for i, batch in enumerate(loader):
             if "A" not in batch:
                 continue
             real_a = batch["A"].to(device)
-            fake = net.G_AB(real_a)
-            if args.stage >= 2 and "A_mask" in batch:
-                mask = soften_mask(batch["A_mask"].to(device), cfg["soft_mask_blur"])
-                fake = compose(real_a, fake, mask)
-            save_image(fake, out_dir / f"{i:05d}.png")
+            mask = soften_mask(batch["A_mask"].to(device), cfg["soft_mask_blur"])
+            if guided:
+                rgb = net.G_AB(real_a, mask)[1]
+                fake = compose(real_a, rgb, mask)
+            else:
+                fake = net.G_AB(real_a)
+                if args.stage >= 2:
+                    fake = compose(real_a, fake, mask)
+            name = Path(batch["A_path"][0]).stem + ".png"
+            save_image(fake, out_dir / name)
 
 
 if __name__ == "__main__":
