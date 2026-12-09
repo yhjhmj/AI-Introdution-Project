@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--config", default=str(ROOT / "configs/default.yaml"))
     parser.add_argument("--ckpt", required=True)
     parser.add_argument("--stage", type=int, default=3, choices=(1, 2, 3))
+    parser.add_argument("--out-dir", default="")
     args = parser.parse_args()
     cfg = load_yaml(args.config)
     device = cfg["device"] if torch.cuda.is_available() else "cpu"
@@ -28,7 +29,7 @@ def main():
     net = CycleGAN(guided=guided).to(device)
     net.load_state_dict(torch.load(args.ckpt, map_location=device)["net"])
     net.eval()
-    out_dir = Path(cfg["result_dir"]) / f"test_stage{args.stage}"
+    out_dir = Path(args.out_dir) if args.out_dir else Path(cfg["result_dir"]) / f"test_stage{args.stage}"
     out_dir.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
         for i, batch in enumerate(loader):

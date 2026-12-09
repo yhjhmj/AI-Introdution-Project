@@ -1,4 +1,5 @@
 import argparse
+import csv
 import itertools
 import sys
 from pathlib import Path
@@ -49,6 +50,15 @@ def main():
     ckpt_dir = Path(cfg["checkpoint_dir"])
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     preview = Path(cfg["result_dir"]) / f"stage{args.stage}"
+    preview.mkdir(parents=True, exist_ok=True)
+    loss_path = Path(cfg["result_dir"]) / "losses.csv"
+    loss_path.parent.mkdir(parents=True, exist_ok=True)
+    loss_fields = [
+        "epoch", "steps", "g_total", "d_total", "g_adversarial",
+        "cycle", "identity", "background", "alpha", "edge", "object",
+        "nonempty_mask_a", "nonempty_mask_b",
+    ]
+    write_loss_header = not loss_path.exists() or loss_path.stat().st_size == 0
     lam_alpha = cfg.get("lambda_alpha", 10.0)
     lam_edge = cfg.get("lambda_edge", 2.0)
     lam_obj = cfg.get("lambda_obj", 1.0)
@@ -60,6 +70,8 @@ def main():
 
     for epoch in range(start_epoch, cfg["epochs"]):
         pbar = tqdm(loader, desc=f"stage{args.stage} epoch {epoch}")
+        epoch_totals = {field: 0.0 for field in loss_fields if field not in ("epoch", "steps")}
+        epoch_steps = 0
         for step, batch in enumerate(pbar):
             if "A" not in batch or "B" not in batch:
                 continue
@@ -96,13 +108,21 @@ def main():
             pred_fake_b = net.D_B(judged_b)
             pred_fake_a = net.D_A(judged_a)
             opt_g.zero_grad()
-            loss_g = gan_loss(pred_fake_b, True) + gan_loss(pred_fake_a, True)
-            loss_g = loss_g + cfg["lambda_cycle"] * (cycle_l1(rec_a, real_a) + cycle_l1(rec_b, real_b))
-            loss_g = loss_g + cfg["lambda_identity"] * (cycle_l1(idt_a, real_a) + cycle_l1(idt_b, real_b))
+            loss_g_adv = gan_loss(pred_fake_b, True) + gan_loss(pred_fake_a, True)
+            loss_cycle = cycle_l1(rec_a, real_a) + cycle_l1(rec_b, real_b)
+            loss_identity = cycle_l1(idt_a, real_a) + cycle_l1(idt_b, real_b)
+            loss_bg = real_a.new_zeros(())
+            loss_alpha = real_a.new_zeros(())
+            loss_edge = real_a.new_zeros(())
+            loss_obj = real_a.new_zeros(())
+            loss_g = loss_g_adv
+            loss_g = loss_g + cfg["lambda_cycle"] * loss_cycle
+            loss_g = loss_g + cfg["lambda_identity"] * loss_identity
             if args.stage == 2:
-                loss_g = loss_g + cfg["lambda_bg"] * (
+                loss_bg = (
                     background_l1(fake_b, real_a, mask_a) + background_l1(fake_a, real_b, mask_b)
                 )
+                loss_g = loss_g + cfg["lambda_bg"] * loss_bg
             elif guided:
                 loss_bg = background_l1(rgb_b, real_a, mask_a) + background_l1(rgb_a, real_b, mask_b)
                 loss_alpha = alpha_align(alpha_ab, mask_a) + alpha_align(alpha_ba, mask_b)
@@ -119,8 +139,34 @@ def main():
             loss_d.backward()
             opt_d.step()
             pbar.set_postfix(G=float(loss_g), D=float(loss_d))
+            batch_values = {
+                "g_total": loss_g,
+                "d_total": loss_d,
+                "g_adversarial": loss_g_adv,
+                "cycle": loss_cycle,
+                "identity": loss_identity,
+                "background": loss_bg,
+                "alpha": loss_alpha,
+                "edge": loss_edge,
+                "object": loss_obj,
+                "nonempty_mask_a": (mask_a.flatten(1).sum(1) > 0).float().mean(),
+                "nonempty_mask_b": (mask_b.flatten(1).sum(1) > 0).float().mean(),
+            }
+            for field, value in batch_values.items():
+                epoch_totals[field] += float(value.detach())
+            epoch_steps += 1
             if step == 0:
                 save_image(fake_b, preview / f"epoch_{epoch:03d}.png")
+
+        if epoch_steps:
+            row = {"epoch": epoch + 1, "steps": epoch_steps}
+            row.update({field: value / epoch_steps for field, value in epoch_totals.items()})
+            with loss_path.open("a", newline="", encoding="utf-8") as loss_file:
+                writer = csv.DictWriter(loss_file, fieldnames=loss_fields)
+                if write_loss_header:
+                    writer.writeheader()
+                    write_loss_header = False
+                writer.writerow(row)
 
         torch.save(
             {"net": net.state_dict(), "epoch": epoch, "stage": args.stage, "guided": guided},
