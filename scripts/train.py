@@ -24,6 +24,7 @@ def main():
     parser.add_argument("--stage", type=int, default=1, choices=(1, 2, 3))
     parser.add_argument("--resume", default="")
     parser.add_argument("--start-epoch", type=int, default=0)
+    parser.add_argument("--no-preview", action="store_true")
     args = parser.parse_args()
     cfg = load_yaml(args.config)
     set_seed(cfg["seed"])
@@ -50,7 +51,8 @@ def main():
     ckpt_dir = Path(cfg["checkpoint_dir"])
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     preview = Path(cfg["result_dir"]) / f"stage{args.stage}"
-    preview.mkdir(parents=True, exist_ok=True)
+    if not args.no_preview:
+        preview.mkdir(parents=True, exist_ok=True)
     loss_path = Path(cfg["result_dir"]) / "losses.csv"
     loss_path.parent.mkdir(parents=True, exist_ok=True)
     loss_fields = [
@@ -155,7 +157,7 @@ def main():
             for field, value in batch_values.items():
                 epoch_totals[field] += float(value.detach())
             epoch_steps += 1
-            if step == 0:
+            if step == 0 and not args.no_preview:
                 save_image(fake_b, preview / f"epoch_{epoch:03d}.png")
 
         if epoch_steps:
